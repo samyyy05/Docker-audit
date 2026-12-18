@@ -1,0 +1,17 @@
+# Secrets et credentials locaux
+.env
+.env.*
+!.env.example
+secrets/demo_api_key.txt
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Fichiers temporaires
+__pycache__/
+*.py[cod]
+.venv/
+.cache/
+.trivy-cache/
+.DS_Store

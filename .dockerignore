@@ -1,0 +1,9 @@
+.git
+.github
+.gitignore
+.env
+secrets/
+reports/
+evidence/
+__pycache__/
+*.pyc

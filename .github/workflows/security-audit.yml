@@ -1,0 +1,84 @@
+name: Docker Security Audit
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: Build and scan hardened container
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Prepare fictitious local secret for Compose validation
+        run: cp secrets/demo_api_key.txt.example secrets/demo_api_key.txt
+
+      - name: Validate hardened Compose configuration
+        run: docker compose -f compose.secure.yaml config --quiet
+
+      - name: Build hardened image
+        run: docker build --pull -f docker/Dockerfile.secure -t docker-audit-demo:secure .
+
+      - name: Scan hardened Dockerfile configuration
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: config
+          scan-ref: docker/Dockerfile.secure
+          severity: HIGH,CRITICAL
+          format: table
+          exit-code: "1"
+
+      - name: Scan hardened Compose configuration
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: config
+          scan-ref: compose.secure.yaml
+          severity: HIGH,CRITICAL
+          format: table
+          exit-code: "1"
+          skip-setup-trivy: true
+
+      - name: Scan repository for secrets (report only; review findings)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: secret
+          format: json
+          output: trivy-secrets.json
+          exit-code: "0"
+          skip-setup-trivy: true
+
+      - name: Scan image for high and critical vulnerabilities
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: docker-audit-demo:secure
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          format: table
+          exit-code: "1"
+          skip-setup-trivy: true
+
+      - name: Generate CycloneDX SBOM
+        run: |
+          mkdir -p reports
+          trivy image --format cyclonedx --output reports/sbom-secure.cdx.json docker-audit-demo:secure
+
+      - name: Upload scan reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: docker-security-audit-reports
+          path: |
+            trivy-secrets.json
+            reports/sbom-secure.cdx.json
+          if-no-files-found: warn
+          retention-days: 30

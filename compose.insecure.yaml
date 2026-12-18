@@ -1,0 +1,46 @@
+services:
+  web:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.insecure
+    image: docker-audit-demo:insecure
+    container_name: audit-demo-insecure
+    ports:
+      - "8081:8080"
+      # Volontairement publié sur les interfaces de l'hôte pour audit.
+    environment:
+      DEMO_API_KEY: "LAB_ONLY_NOT_A_REAL_SECRET_CHANGE_ME"
+    volumes:
+      # Dossier de laboratoire ne contenant qu'un marqueur fictif, en lecture seule.
+      - type: bind
+        source: ./lab-host-data
+        target: /host-data
+        read_only: true
+    cap_add:
+      - NET_ADMIN
+    networks:
+      - authorized
+
+  probe-allowed:
+    image: curlimages/curl:8.12.1
+    profiles: ["tests"]
+    entrypoint: ["curl"]
+    command: ["--fail", "--silent", "--show-error", "http://web:8080/health"]
+    networks:
+      - authorized
+
+  probe-denied:
+    image: curlimages/curl:8.12.1
+    profiles: ["tests"]
+    entrypoint: ["curl"]
+    command: ["--max-time", "3", "--verbose", "http://web:8080/health"]
+    networks:
+      - unauthorized
+
+networks:
+  authorized:
+    driver: bridge
+
+  unauthorized:
+    driver: bridge
+    internal: true
