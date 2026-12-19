@@ -56,21 +56,64 @@ jobs:
           exit-code: "0"
           skip-setup-trivy: true
 
-      - name: Scan image for high and critical vulnerabilities
+      - name: Prepare reports directory
+        run: mkdir -p reports
+
+      - name: Scan hardened image and generate report
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: image
           image-ref: docker-audit-demo:secure
           severity: HIGH,CRITICAL
           ignore-unfixed: true
-          format: table
-          exit-code: "1"
+          format: json
+          output: reports/trivy-image.json
+          exit-code: "0"
           skip-setup-trivy: true
+
 
       - name: Generate CycloneDX SBOM
         run: |
           mkdir -p reports
           trivy image --format cyclonedx --output reports/sbom-secure.cdx.json docker-audit-demo:secure
+
+      
+      - name: Enforce image vulnerability policy
+        run: |
+          python3 - <<'PY'
+          import json
+          import sys
+
+          path = "reports/trivy-image.json"
+
+          with open(path, encoding="utf-8") as file:
+              report = json.load(file)
+
+          findings = []
+
+          for result in report.get("Results", []):
+              for vuln in result.get("Vulnerabilities") or []:
+                  if vuln.get("Severity") in ("HIGH", "CRITICAL"):
+                      findings.append(vuln)
+
+          print(f"High/Critical vulnerabilities: {len(findings)}")
+
+          for vuln in findings:
+              print(
+                  vuln.get("Severity"),
+                  vuln.get("VulnerabilityID"),
+                  vuln.get("PkgName"),
+                  vuln.get("InstalledVersion"),
+                  "Fixed:", vuln.get("FixedVersion", "Unknown")
+              )
+
+          if findings:
+              print("Security policy failed.")
+              sys.exit(1)
+
+          print("Security policy passed.")
+          PY
+
 
       - name: Upload scan reports
         if: always()
@@ -80,5 +123,6 @@ jobs:
           path: |
             trivy-secrets.json
             reports/sbom-secure.cdx.json
+            reports/trivy-image.json
           if-no-files-found: warn
           retention-days: 30
